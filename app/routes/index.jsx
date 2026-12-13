@@ -161,6 +161,7 @@ export default function Home() {
       const data = await res.json().catch(() => ({}));
       if (res.status === 503) {
         setAiDisabled(true);
+        setExtractMsg(data.error || "La extracción con IA no está habilitada en el servidor.");
         return;
       }
       if (!res.ok || !data.ok) {
@@ -176,10 +177,13 @@ export default function Home() {
         issueDate: flds.issueDate || p.issueDate,
       }));
       const found = [flds.recipientName, flds.eventName, flds.grade, flds.issueDate].filter(Boolean).length;
+      const missingCore = !flds.eventName || !flds.grade;
       setExtractMsg(
-        found
-          ? "Datos extraídos por IA. Revísalos y corrígelos antes de emitir."
-          : "No se detectaron datos claros; completa los campos manualmente."
+        !found
+          ? "No se detectaron datos claros; completa los campos manualmente."
+          : missingCore
+          ? "Se extrajeron algunos datos (nombre/fecha). El curso o la nota no se pudieron leer (PDF basado en imagen); complétalos manualmente."
+          : "Datos extraídos por IA. Revísalos y corrígelos antes de emitir."
       );
     } catch (err) {
       setExtractMsg(err.message || "No se pudo extraer la información.");
