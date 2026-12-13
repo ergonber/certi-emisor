@@ -10,6 +10,9 @@ const memoryStore = globalThis.__trialStore || (globalThis.__trialStore = new Ma
 
 export const LIMIT = Number(process.env.TRIAL_LIMIT) || TRIAL_LIMIT;
 
+// Cambiar TRIAL_NAMESPACE en Vercel reinicia los contadores por IP (nuevas claves).
+const NAMESPACE = process.env.TRIAL_NAMESPACE || "v1";
+
 /** IP del cliente. En Vercel viene en x-forwarded-for (no spoofeable por el cliente). */
 export function getClientIp(request) {
   const xff = request.headers.get("x-forwarded-for");
@@ -17,7 +20,7 @@ export function getClientIp(request) {
   return request.headers.get("x-real-ip") || request.headers.get("cf-connecting-ip") || "unknown";
 }
 
-const keyFor = (ip) => `trial:${ip}`;
+const keyFor = (ip) => `${NAMESPACE}:trial:${ip}`;
 
 async function kv(path, method = "GET") {
   const res = await fetch(`${KV_URL}/${path}`, {
