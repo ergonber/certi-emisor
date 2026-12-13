@@ -1,0 +1,15 @@
+node_modules/
+build/
+.cache/
+public/build/
+.env
+.env.*
+!.env.example
+
+# Foundry (contracts)
+contracts/out/
+contracts/cache/
+contracts/broadcast/
+
+.DS_Store
+*.log
