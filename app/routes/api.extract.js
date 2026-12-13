@@ -1,8 +1,5 @@
 import { json } from "@remix-run/node";
 import { getClientIp } from "../utils/rateLimit.server";
-import { extractPdfTextFromBuffer } from "../utils/pdfExtract.server";
-import { ocrPdfText, ocrEnabled } from "../utils/ocr.server";
-import { extractFieldsFromText, isAiEnabled } from "../utils/groq.server";
 
 const counts = globalThis.__extractCounts || (globalThis.__extractCounts = new Map());
 const LIMIT = Number(process.env.EXTRACT_LIMIT) || 20;
@@ -20,6 +17,8 @@ function sameOrigin(request) {
 export async function action({ request }) {
   if (request.method !== "POST") return json({ error: "Método no permitido." }, { status: 405 });
   if (!sameOrigin(request)) return json({ error: "Origen no permitido." }, { status: 403 });
+
+  const { isAiEnabled, extractFieldsFromText } = await import("../utils/groq.server");
   if (!isAiEnabled()) {
     return json({ error: "Extracción con IA no habilitada. Completa los campos manualmente." }, { status: 503 });
   }
@@ -42,6 +41,8 @@ export async function action({ request }) {
   if (!pdf || typeof pdf === "string") return json({ error: "Adjunta un PDF." }, { status: 400 });
 
   try {
+    const { extractPdfTextFromBuffer } = await import("../utils/pdfExtract.server");
+    const { ocrPdfText, ocrEnabled } = await import("../utils/ocr.server");
     const buffer = Buffer.from(await pdf.arrayBuffer());
     let text = await extractPdfTextFromBuffer(buffer);
     if (!text || text.length < 20) {

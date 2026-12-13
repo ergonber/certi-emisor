@@ -1,9 +1,8 @@
 import { json } from "@remix-run/node";
 import { getClientIp, reserveTrial, releaseTrial } from "../utils/rateLimit.server";
-import { uploadPdf, MAX_PDF_BYTES } from "../utils/storage.server";
-import { issueCertificateOnChain } from "../utils/issuer.server";
-import { generateCertificatePdf } from "../utils/pdfGenerate.server";
 import { CONTRACT_ADDRESS } from "../config";
+
+const MAX_PDF_BYTES = 5 * 1024 * 1024;
 
 const LIMITS = { recipientName: 120, eventName: 160, grade: 60 };
 const str = (v) => String(v ?? "").trim();
@@ -65,6 +64,10 @@ export async function action({ request }) {
   }
 
   try {
+    const { uploadPdf } = await import("../utils/storage.server");
+    const { issueCertificateOnChain } = await import("../utils/issuer.server");
+    const { generateCertificatePdf } = await import("../utils/pdfGenerate.server");
+
     let toUpload = pdf;
     if (generatePdf) {
       const buffer = await generateCertificatePdf({

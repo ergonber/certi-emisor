@@ -1,5 +1,4 @@
 import { useState, useEffect, useCallback } from "react";
-import Web3 from "web3";
 import { CERTIFICATE_REGISTRY_ABI } from "../utils/abi";
 import { CONFIG, CONTRACT_ADDRESS, VERIFIER_URL, TRIAL_LIMIT, explorerTx, explorerAddress } from "../config";
 
@@ -75,6 +74,7 @@ export default function Home() {
       try {
         const accounts = await window.ethereum.request({ method: "eth_accounts" });
         if (accounts.length) {
+          const { default: Web3 } = await import("web3");
           const instance = new Web3(window.ethereum);
           const id = Number(await instance.eth.getChainId());
           setWeb3(instance);
@@ -132,6 +132,7 @@ export default function Home() {
     setConnecting(true);
     try {
       const accounts = await window.ethereum.request({ method: "eth_requestAccounts" });
+      const { default: Web3 } = await import("web3");
       const instance = new Web3(window.ethereum);
       const id = Number(await instance.eth.getChainId());
       if (id !== CONFIG.CHAIN_ID) await switchToSonic();

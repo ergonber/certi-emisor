@@ -1,6 +1,5 @@
 import { json } from "@remix-run/node";
 import { getClientIp, getTrialStatus } from "../utils/rateLimit.server";
-import { getTotalOnChain } from "../utils/issuer.server";
 import { CONTRACT_ADDRESS } from "../config";
 
 export async function loader({ request }) {
@@ -9,6 +8,7 @@ export async function loader({ request }) {
 
   let total = null;
   try {
+    const { getTotalOnChain } = await import("../utils/issuer.server");
     total = await getTotalOnChain();
   } catch {
     total = null;

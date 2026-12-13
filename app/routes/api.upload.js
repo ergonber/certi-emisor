@@ -1,10 +1,6 @@
 import { json } from "@remix-run/node";
-import Web3 from "web3";
-import { uploadPdf, MAX_PDF_BYTES } from "../utils/storage.server";
-import { isAuthorizedIssuer } from "../utils/issuer.server";
-import { generateCertificatePdf } from "../utils/pdfGenerate.server";
 
-const web3 = new Web3();
+const MAX_PDF_BYTES = 5 * 1024 * 1024;
 const bad = (error, status = 400) => json({ error }, { status });
 const str = (v) => String(v ?? "").trim();
 const dateToUnix = (v) => {
@@ -54,6 +50,9 @@ export async function action({ request }) {
   } else if (!recipientName || !eventName || !grade) {
     return bad("Faltan datos para generar el certificado.");
   }
+
+  const { default: Web3 } = await import("web3");
+  const web3 = new Web3();
   if (!web3.utils.isAddress(issuerAddress)) return bad("Dirección de emisor inválida.");
   if (!signature || !message) return bad("Falta la firma de autorización.");
 
@@ -78,6 +77,7 @@ export async function action({ request }) {
 
   let authorized = false;
   try {
+    const { isAuthorizedIssuer } = await import("../utils/issuer.server");
     authorized = await isAuthorizedIssuer(issuerAddress);
   } catch {
     return bad("No se pudo comprobar la autorización en el contrato.", 500);
@@ -85,6 +85,9 @@ export async function action({ request }) {
   if (!authorized) return bad("Esta wallet no está autorizada para emitir certificados.", 403);
 
   try {
+    const { uploadPdf } = await import("../utils/storage.server");
+    const { generateCertificatePdf } = await import("../utils/pdfGenerate.server");
+
     let toUpload = pdf;
     if (generatePdf) {
       const buffer = await generateCertificatePdf({
