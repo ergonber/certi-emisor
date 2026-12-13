@@ -26,6 +26,75 @@ function IconWallet(props) {
   return (<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}><path d="M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h15a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5" /><path d="M18 12h.01" /></svg>);
 }
 
+const OCR_CDN = {
+  pdfjs: "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js",
+  pdfWorker: "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js",
+  tesseract: "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js",
+  tesseractWorker: "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/worker.min.js",
+  tesseractCore: "https://cdn.jsdelivr.net/npm/tesseract.js-core@5",
+  lang: "https://tessdata.projectnaptha.com/4.0.0",
+};
+
+function loadScript(src, globalName) {
+  if (typeof window === "undefined") return Promise.reject(new Error("No disponible en servidor"));
+  if (window[globalName]) return Promise.resolve(window[globalName]);
+  return new Promise((resolve, reject) => {
+    const existing = document.querySelector(`script[data-src="${src}"]`);
+    const onLoad = () => (window[globalName] ? resolve(window[globalName]) : reject(new Error(`No cargó ${globalName}`)));
+    const onError = () => reject(new Error(`Error cargando ${src}`));
+    if (existing) {
+      existing.addEventListener("load", onLoad);
+      existing.addEventListener("error", onError);
+      return;
+    }
+    const s = document.createElement("script");
+    s.src = src;
+    s.async = true;
+    s.dataset.src = src;
+    s.addEventListener("load", onLoad);
+    s.addEventListener("error", onError);
+    document.head.appendChild(s);
+  });
+}
+
+async function browserOcr(file, onProgress) {
+  const pdfjsLib = await loadScript(OCR_CDN.pdfjs, "pdfjsLib");
+  if (pdfjsLib.GlobalWorkerOptions) pdfjsLib.GlobalWorkerOptions.workerSrc = OCR_CDN.pdfWorker;
+
+  const data = new Uint8Array(await file.arrayBuffer());
+  const pdf = await pdfjsLib.getDocument({ data }).promise;
+  let canvas;
+  try {
+    const page = await pdf.getPage(1);
+    const base = page.getViewport({ scale: 1 });
+    const scale = Math.min(2, 1500 / base.width);
+    const viewport = page.getViewport({ scale });
+    canvas = document.createElement("canvas");
+    canvas.width = Math.ceil(viewport.width);
+    canvas.height = Math.ceil(viewport.height);
+    const ctx = canvas.getContext("2d");
+    await page.render({ canvasContext: ctx, viewport }).promise;
+  } finally {
+    try { if (pdf.destroy) await pdf.destroy(); } catch { /* noop */ }
+  }
+
+  const Tesseract = await loadScript(OCR_CDN.tesseract, "Tesseract");
+  const worker = await Tesseract.createWorker("eng+spa", 1, {
+    workerPath: OCR_CDN.tesseractWorker,
+    corePath: OCR_CDN.tesseractCore,
+    langPath: OCR_CDN.lang,
+    logger: (m) => {
+      if (onProgress && m && m.status === "recognizing text") onProgress(Math.round((m.progress || 0) * 100));
+    },
+  });
+  try {
+    const { data: out } = await worker.recognize(canvas);
+    return String(out && out.text ? out.text : "");
+  } finally {
+    try { await worker.terminate(); } catch { /* noop */ }
+  }
+}
+
 export default function Home() {
   const [mode, setMode] = useState("demo");
   const [form, setForm] = useState(EMPTY);
@@ -151,6 +220,13 @@ export default function Home() {
 
   const onChange = (e) => setForm((p) => ({ ...p, [e.target.name]: e.target.value }));
 
+  const mergeFields = (base, extra) => ({
+    recipientName: base.recipientName || extra.recipientName,
+    eventName: base.eventName || extra.eventName,
+    grade: base.grade || extra.grade,
+    issueDate: base.issueDate || extra.issueDate,
+  });
+
   const runExtract = async (f) => {
     setExtracting(true);
     setExtractMsg("");
@@ -159,16 +235,37 @@ export default function Home() {
       body.append("pdf", f);
       const res = await fetch("/api/extract", { method: "POST", body });
       const data = await res.json().catch(() => ({}));
+
       if (res.status === 503) {
         setAiDisabled(true);
         setExtractMsg(data.error || "La extracción con IA no está habilitada en el servidor.");
         return;
       }
-      if (!res.ok || !data.ok) {
-        setExtractMsg(data.error || "No se pudo extraer la información.");
-        return;
+
+      let fields = res.ok && data.ok && data.fields ? data.fields : {};
+
+      // Si el PDF no trae curso/nota como texto, aplicamos OCR en el navegador
+      // y pedimos a Groq que interprete ese texto.
+      if (!fields.eventName || !fields.grade) {
+        setExtractMsg("Aplicando OCR en el navegador… puede tardar unos segundos.");
+        try {
+          const ocrText = await browserOcr(f, (pct) =>
+            setExtractMsg(`Aplicando OCR en el navegador… ${pct}%`)
+          );
+          if (ocrText && ocrText.trim().length > 20) {
+            const pb = new FormData();
+            pb.append("text", ocrText);
+            const pres = await fetch("/api/parse", { method: "POST", body: pb });
+            const pdata = await pres.json().catch(() => ({}));
+            if (pres.ok && pdata.ok) fields = mergeFields(fields, pdata.fields || {});
+            else setExtractMsg(pdata.error || "El OCR no devolvió datos interpretables.");
+          }
+        } catch (ocrErr) {
+          console.warn("OCR en navegador falló:", ocrErr);
+        }
       }
-      const flds = data.fields || {};
+
+      const flds = fields || {};
       setForm((p) => ({
         ...p,
         recipientName: flds.recipientName || p.recipientName,
@@ -176,14 +273,15 @@ export default function Home() {
         grade: flds.grade || p.grade,
         issueDate: flds.issueDate || p.issueDate,
       }));
+
       const found = [flds.recipientName, flds.eventName, flds.grade, flds.issueDate].filter(Boolean).length;
       const missingCore = !flds.eventName || !flds.grade;
       setExtractMsg(
         !found
           ? "No se detectaron datos claros; completa los campos manualmente."
           : missingCore
-          ? "Se extrajeron algunos datos (nombre/fecha). El curso o la nota no se pudieron leer (PDF basado en imagen); complétalos manualmente."
-          : "Datos extraídos por IA. Revísalos y corrígelos antes de emitir."
+          ? "Se extrajeron algunos datos. El curso o la nota no se pudieron leer; complétalos manualmente."
+          : "Datos extraídos por IA (texto + OCR). Revísalos y corrígelos antes de emitir."
       );
     } catch (err) {
       setExtractMsg(err.message || "No se pudo extraer la información.");
